@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field, ConfigDict, EmailStr
 from decimal import Decimal
+from datetime import datetime
 
 
 class CategoryCreate(BaseModel):
@@ -59,7 +60,7 @@ class Product(BaseModel):
 class UserCreate(BaseModel):
     email: EmailStr = Field(description="Email пользователя")
     password: str = Field(min_length=8, description="Пароль (минимум 8 символов)")
-    role: str = Field(default="buyer", pattern="^(buyer|seller)$", description="Роль: 'buyer' или 'seller'")
+    role: str = Field(default="buyer", pattern="^(buyer|seller|admin)$", description="Роль: 'buyer', 'seller', 'admin'")
 
 
 class User(BaseModel):
@@ -72,3 +73,29 @@ class User(BaseModel):
 
 class RefreshTokenRequest(BaseModel):
     refresh_token: str
+
+
+class ReviewCreate(BaseModel):
+    """
+    Модель для создания отзыва.
+    Используется в POST запросах.
+    """
+    product_id: int = Field(..., description="ID продукта на который отзыв")
+    comment: str | None = Field(None, max_length=1000, description="Текст отзыва")
+    grade: int = Field(..., ge=1, le=5,  description="Оценка товара в отзыве")
+
+
+class Review(BaseModel):
+    """
+    Модель для ответа с данными отзывов.
+    Используется в GET-запросах.
+    """
+    id: int = Field(..., description="Уникальный идентификатор отзыва")
+    user_id: int = Field(..., description="ID пользователя, оставившего отзыв")
+    product_id: int = Field(..., description="ID продукта на который отзыв")
+    comment: str = Field(..., description="Текст отзыва")
+    comment_date: datetime = Field(..., description="Дата и время написания отзыва")
+    grade: int = Field(..., description="Оценка товара в отзыве")
+    is_active: bool = Field(..., description="")
+
+    model_config = ConfigDict(from_attributes=True)

@@ -1,14 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
 
 from app.db_depends import get_async_db
-from app.schemas import ProductCreate, Product as ProductSchema
+from app.schemas import ProductCreate, Product as ProductSchema, Review as ReviewSchema
 from app.models.products import Product as ProductModel
 from app.models.categories import Category as CategoryModel
+from app.models.reviews import Review as ReviewModel
 from app.models.users import User as UserModel
-from app.auth import get_current_seller
+from app.auth import require_roles
 
 # Создаём маршрутизатор для товаров
 router = APIRouter(
@@ -34,7 +34,7 @@ async def get_all_products(db: AsyncSession = Depends(get_async_db)):
 async def create_product(
     product: ProductCreate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: UserModel = Depends(get_current_seller),
+    current_user: UserModel = Depends(require_roles("seller")),
 ):
     """
     Создаёт новый товар.
@@ -148,7 +148,7 @@ async def delete_product(product_id: int, db: AsyncSession = Depends(get_async_d
 async def create_product(
     product: ProductCreate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: UserModel = Depends(get_current_seller)
+    current_user: UserModel = Depends(require_roles("seller")),
 ):
     """
     Создаёт новый товар, привязанный к текущему продавцу (только для 'seller').
@@ -169,7 +169,7 @@ async def update_product(
     product_id: int,
     product: ProductCreate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: UserModel = Depends(get_current_seller)
+    current_user: UserModel = Depends(require_roles("seller")),
 ):
     """
     Обновляет товар, если он принадлежит текущему продавцу (только для 'seller').
@@ -196,7 +196,7 @@ async def update_product(
 async def delete_product(
     product_id: int,
     db: AsyncSession = Depends(get_async_db),
-    current_user: UserModel = Depends(get_current_seller)
+    current_user: UserModel = Depends(require_roles("seller")),
 ):
     """
     Выполняет мягкое удаление товара, если он принадлежит текущему продавцу (только для 'seller').
@@ -215,3 +215,28 @@ async def delete_product(
     await db.commit()
     await db.refresh(product)  # Для возврата is_active = False
     return product
+
+@router.get("/{product_id}/reviews", response_model=list[ReviewSchema], status_code=status.HTTP_200_OK)
+async def get_product_reviews(product_id, db: AsyncSession = Depends(get_async_db)):
+    """
+    Возвращает отзывы о конкретном товаре
+    """
+    stmt = select(ReviewModel).where(ReviewModel.product_id == product_id, ReviewModel.is_active == True)
+    result = await db.scalars(stmt)
+    reviews = result.all()
+    if not reviews:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reviews not found")
+
+    return reviews
+
+async def update_product_rating(product_id: int, db: AsyncSession):
+    """
+    Обновляет рейтинг товара
+    """
+    stmt_product_avg_rating = select(func.avg(ReviewModel.grade)).where(
+        ReviewModel.product_id == product_id,
+        ReviewModel.is_active == True,
+    )
+    product_avg_rating = await db.scalar(stmt_product_avg_rating)
+    product = await db.get(ProductModel, product_id)
+    product.rating = float(product_avg_rating) if product_avg_rating is not None else 0.0

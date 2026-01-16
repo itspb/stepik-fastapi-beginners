@@ -89,10 +89,15 @@ async def get_current_user(token: str = Depends(oauth2_scheme),
         raise credentials_exception
     return user
 
-async def get_current_seller(current_user: UserModel = Depends(get_current_user)):
+def require_roles(*allowed_roles: str):
     """
-    Проверяет, что пользователь имеет роль 'seller'.
+    Проверяет, что пользователь имеет одну из переданных ролей.
     """
-    if current_user.role != "seller":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only sellers can perform this action")
-    return current_user
+    async def role_checker(current_user: UserModel = Depends(get_current_user)):
+        if current_user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Only roles {', '.join(allowed_roles)} can perform this action"
+            )
+        return current_user
+    return role_checker
